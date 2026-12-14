@@ -1,0 +1,38 @@
+name: Check
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test test.mjs
+  release:
+    needs: test
+    if: >-
+      github.event_name == 'push' &&
+      github.repository == 'fangteng0505/csv-spectrum' &&
+      github.ref == 'refs/heads/main' &&
+      github.event.head_commit.message == 'release: v0.1.0'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Publish standalone HTML
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp index.html csv-spectrum.html
+          sha256sum csv-spectrum.html > SHA256SUMS
+          gh release create v0.1.0 csv-spectrum.html SHA256SUMS --target "$GITHUB_SHA" \
+            --title "CSV Spectrum v0.1.0" \
+            --notes "下载 csv-spectrum.html，双击即可离线运行。 Inspect a real-valued signal locally. Paste numeric delimited data or load a UTF-8 file. Choose a signal column, derive sample rate from timestamps or enter it manually, then export all FFT bins."

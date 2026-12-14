@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CSV 信号频谱分析 · CSV Spectrum</title>
+<style>
+:root{--ink:#17283d;--muted:#52677c;--line:#dbe3eb;--a:#643cb3;--b:#bc4b20;--t:#f0ebff}
+*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:var(--ink);font:15px/1.6 system-ui,"Microsoft Yahei",sans-serif}
+.wrap{max-width:1200px;margin:auto;padding:0 4%}header{background:#122537;color:white}
+nav,header div,header span,.bar,.actions,footer{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+nav{padding:15px 0;width:100%;font-size:17px;font-weight:650;letter-spacing:.6px}
+nav small{font:12px monospace;color:#afeada}h1{font-size:clamp(25px,4vw,34px);margin:0;letter-spacing:-.6px}h2{font-size:17px;margin:0}
+.bar{margin:26px 0 20px}p{margin:5px 0;color:var(--muted)}small{font-size:13px;color:var(--muted)}
+.layout{display:grid;grid-template-columns:minmax(260px,30%) minmax(0,1fr);gap:18px;align-items:start}
+section,form,details{background:white;border:1px solid var(--line);border-radius:16px;padding:20px;min-width:0;box-shadow:0 4px 12px #12253704}
+main{min-width:0;display:grid;gap:16px}form{display:grid;gap:15px}.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+input,select,textarea,button,.btn{min-width:0;max-width:100%;border:1px solid #bfccda;border-radius:8px;background:white;padding:10px 12px;font:inherit;color:inherit;line-height:1.35}
+input,select,textarea{width:100%;margin-top:5px;font-size:15px}input[type=checkbox]{width:auto;accent-color:var(--a)}
+label{font-size:14px;font-weight:550;min-width:0}textarea{font:13px/1.45 monospace;resize:vertical}
+button,.btn{cursor:pointer;font-size:14px;font-weight:600}button:hover,.btn:hover{background:var(--t)}
+.primary{background:var(--a);color:white;border-color:var(--a)}.primary:hover{background:var(--ink)}
+button:disabled{opacity:.45;cursor:default}button:focus-visible,input:focus,select:focus,textarea:focus{outline:2px solid var(--a);outline-offset:2px}
+#metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}#metrics div{background:var(--t);border-radius:12px;padding:15px;min-width:0}
+strong{display:block;font:600 clamp(17px,2.1vw,25px)/1.7 ui-monospace,Consolas,monospace;color:var(--a);overflow-wrap:anywhere}
+#plot svg{width:100%;display:block;margin:12px auto 0}#plot{font-size:13px;color:var(--muted)}
+#plot h2{color:var(--ink)}#plot b{color:var(--a)}#plot i{color:var(--b);font-style:normal;font-weight:bold}
+#note{background:var(--t);border-left:3px solid var(--a);padding:12px;margin-top:14px;font-size:14px;white-space:pre-line}
+#error:not(:empty){background:#fff0e6;color:#9c3618;border-radius:10px;padding:16px}#error:empty,section:empty,#metrics:empty,[hidden]{display:none}
+.scroll{overflow:auto;max-height:350px;margin-top:12px}table{border-collapse:collapse;width:100%;white-space:nowrap;font:14px/1.6 ui-monospace,Consolas,monospace}
+th,td{padding:9px;text-align:right;border-bottom:1px solid var(--line)}th{position:sticky;top:0;background:#f3f6fa}th:first-child,td:first-child{text-align:left}
+tbody tr:hover{background:var(--t)}summary{cursor:pointer;font-weight:600}details p{margin-top:12px}footer{padding:30px 0;color:var(--muted);font-size:13px}
+a{color:var(--a)}@media(max-width:790px){.layout{grid-template-columns:1fr}form,section,details{padding:14px}#metrics div{padding:9px}#metrics{gap:6px}.bar{margin-top:16px}#metrics small{font-size:12px}strong{font-size:16px}nav{font-size:15px}}
+</style>
+<header><div class="wrap"><nav><span><svg width="38" height="26" viewBox="0 0 38 26" fill="none" aria-hidden="true"><path d="M3 21V15 M9 21V9 M15 21V4 M21 21V13 M27 21V8 M33 21V17" stroke="#86efd1" stroke-linejoin="round" stroke-linecap="round" stroke-width="3"/></svg> CSV Spectrum</span><small>OFFLINE / 0.1.0</small></nav></div></header>
+<div class="wrap">
+<div class="bar"><div><h1>CSV 信号频谱分析</h1><p>从采样记录中找出主频，检查时域波形与单边幅度谱。</p></div>
+<div class="actions"><button id="reset">恢复示例</button><button id="save" class="primary" disabled>下载 CSV ↓</button></div></div>
+<div class="layout">
+<form id="settings" novalidate>
+<h2>采样数据</h2>
+<label>打开 CSV 或文本文件<input type="file" id="file" accept=".txt,.csv,.tsv"></label>
+<label>或在这里粘贴数据<textarea id="raw" rows="4" spellcheck="false"></textarea></label>
+<label><input type="checkbox" id="header" checked> 第一行为表头</label>
+<div class="pair"><label>信号列号<input type="number" id="column" value="2"></label><label>时间列号<input type="number" id="time" value="1"></label></div>
+<small>列号从 1 开始。无时间列时填 0，手动指定采样率。</small>
+<label id="units">时间单位<select id="unit"><option value="1">秒 (s)</option><option value="0.001" selected>毫秒 (ms)</option><option value="0.000001">微秒 (µs)</option></select></label>
+<label id="rate" hidden>采样率 (Hz)<input type="number" id="fs" value="1024"></label>
+<label>窗函数<select id="window"><option value="hann">Hann · 周期窗</option><option value="rect">矩形窗</option></select></label>
+<label><input type="checkbox" id="dc" checked> 加窗前移除均值</label>
+<button class="primary" type="submit">分析信号</button>
+<small>纯数字表格，可用逗号、分号或制表符分列。支持 8 至 65536 点，文件最多 4 MiB，数据留在本机。</small>
+</form>
+<main>
+<div id="error" role="alert"></div>
+<div id="metrics" aria-live="polite"></div>
+<section id="visual"><div id="plot"></div><div id="note"></div></section>
+<section id="table"></section>
+<details><summary>计算方法与适用范围</summary><p>时间列步长相对平均值的偏差不得超过 1%。无时间列时请填写实际采样率。仅支持一行一条记录、点号小数和不含分隔符的字段。</p>
+<p>数据补零到最近的更大或相等的 2 次幂。FFT 幅度除以原窗系数之和，直流和奈奎斯特频点以外再乘 2。纵轴与输入信号同单位，表示峰值幅度。补零只细化频率网格。</p>
+<p>列出最多 8 个非直流局部峰，过滤相对最大幅度低于百万分之一的分量及浮点噪声。离散频点可能存在幅度偏差，旁瓣也可能成为局部峰。导出包含全部频点。</p></details>
+</main>
+</div>
+<footer><span>本机计算 · 无需联网</span><a href="https://github.com/fangteng0505/csv-spectrum">GitHub ↗</a></footer>
+</div>
+<script id="core">
+"use strict";
+function demo() {
+  const data=['ms,signal'];
+  for (let i=0;i<1024;i++) {
+    const p=2*Math.PI*i/1024;
+    data.push(i*1000/1024+','+(1.6+0.8*Math.sin(50*p)+0.25*Math.cos(120*p)).toFixed(9));
+  }
+  return data.join('\n');
+}
+function readData(text,col,time,unit,fs,header) {
+  if (text.length>4194304) throw Error('数据超过 4 MiB。');
+  if (!Number.isInteger(col)||col<1||!Number.isInteger(time)||time<0||time===col)
+    throw Error('列号从 1 开始，时间列可填 0，不能与信号列相同。');
+  const lines=text.trim().split(/\r?\n/);
+  const sep=lines[0].includes('\t')?'\t':lines[0].includes(';')?';':',';
+  const width=lines[0].split(sep).length;
+  const samples=[], times=[];
+  for(let i=header?1:0;i<lines.length;i++) {
+    const fields=lines[i].split(sep);
+    if(fields.length!==width) throw Error('第 '+(i+1)+' 行列数不一致。');
+    function field(k) {
+      const raw=(fields[k-1]??'').trim().replace(/^"([^"]*)"$/,'$1').trim();
+      if(!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(raw) || !(Math.abs(+raw)<=1e100))
+        throw Error('请检查第 '+(i+1)+' 行第 '+k+' 列的数字、列号或表头设置。');
+      return +raw;
+    }
+    samples.push(field(col));
+    if (time) times.push(field(time));
+    if(samples.length>65536) throw Error('最多分析 65536 个采样点，请截取一段连续记录。');
+  }
+  if(samples.length<8) throw Error('至少需要 8 个有效采样点。');
+  if(time) {
+    const step=(times.at(-1)-times[0])/(times.length-1);
+    if(!(step>0)||times.some((t,i)=>i && Math.abs((t-times[i-1])/step-1)>0.0100000001))
+      throw Error('时间戳必须递增且步长偏差不超过 1%。请检查丢点、单位或先重采样。');
+    fs=1/(step*unit);
+  }
+  if(!(fs>=1e-9&&fs<=1e12)) throw Error('采样率须在 1e−9 至 1e12 Hz 之间。');
+  return {samples,fs};
+}
+// Iterative radix-2 FFT. Normalize using the original window sum before padding.
+function spectrum(x,fs,hann,removeMean) {
+  const n=x.length, size=2**Math.ceil(Math.log2(n));
+  const re=new Float64Array(size), im=new Float64Array(size);
+  const mean=x.reduce((sum,v)=>sum+v,0)/n;
+  let gain=0;
+  for(let i=0;i<n;i++) {
+    const w=hann?0.5-0.5*Math.cos(2*Math.PI*i/n):1;
+    re[i]=(x[i]-(removeMean?mean:0))*w;
+    gain+=w;
+  }
+  for(let i=1,j=0;i<size;i++) {
+    let bit=size>>1;
+    while(j&bit){j^=bit;bit>>=1;}
+    j^=bit;
+    if(i<j) [re[i],re[j]]=[re[j],re[i]];
+  }
+  for(let len=2;len<=size;len*=2) {
+    for(let j=0;j<len/2;j++) {
+      const a=-2*Math.PI*j/len, c=Math.cos(a), s=Math.sin(a);
+      for(let p=j;p<size;p+=len) {
+        const q=p+len/2;
+        const r=re[q]*c-im[q]*s, t=im[q]*c+re[q]*s;
+        re[q]=re[p]-r; im[q]=im[p]-t;
+        re[p]+=r; im[p]+=t;
+      }
+    }
+  }
+  const bins=Array.from({length:size/2+1},(_,i)=>[
+    i*fs/size,Math.hypot(re[i],im[i])*(i===0||i===size/2?1:2)/gain
+  ]);
+  const max=bins.reduce((m,p)=>Math.max(m,p[1]),0);
+  const floor=Math.max(max*1e-6,Number.EPSILON*100*Math.max(...x.slice(0,512).map(Math.abs)));
+  const peaks=bins.filter(([,v],i)=>i>0&&v>floor&&v>bins[i-1][1]&&v>=(bins[i+1]?.[1]??0))
+    .sort((a,b)=>b[1]-a[1]).slice(0,8);
+  return {bins,peaks,size,mean,max};
+}
+// Retain each block's extrema in time order when drawing long series.
+function envelope(data) {
+  if(data.length<=1800) return data;
+  const step=Math.ceil(data.length/900), out=[];
+  for(let i=0;i<data.length;i+=step) {
+    let lo=i,hi=i;
+    for(let j=i+1;j<Math.min(i+step,data.length);j++) {
+      if(data[j][1]<data[lo][1]) lo=j;
+      if(data[j][1]>data[hi][1]) hi=j;
+    }
+    out.push(data[Math.min(lo,hi)],data[Math.max(lo,hi)]);
+  }
+  return out;
+}
+</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const num = id => $(id).value.trim() === '' ? NaN : Number($(id).value);
+const fmt = x => Number(x.toPrecision(5)).toString();
+const A = 'var(--a)', B = 'var(--b)';
+function metrics(items) {
+  $('metrics').innerHTML = items.map(([label,value]) =>
+    '<div><small>'+label+'</small><strong>'+value+'</strong></div>').join('');
+}
+function table(title,rows) {
+  $('table').innerHTML = '<h2>'+title+'</h2><div class="scroll"><table>'+
+    rows.map((r,i) => {
+      const tag = i ? 'td' : 'th';
+      return '<tr>'+r.map(v=>'<'+tag+'>'+v+'</'+tag+'>').join('')+'</tr>';
+    }).join('')+'</table></div>';
+}
+function download(name,rows) {
+  const data = rows.map(row=>row.join(',')).join('\r\n');
+  const a = document.createElement('a');
+  a.download = name;
+  a.href = URL.createObjectURL(new Blob(['\ufeff',data],{type:'text/csv;charset=utf-8'}));
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+}
+function ticks(lo,hi,n) {
+  return Array.from({length:n+1},(_,i)=>lo+(hi-lo)*i/n);
+}
+// Series contain only generated numeric coordinates, never user-supplied markup.
+function chart(title,xt,yt,series,xf=fmt,yf=fmt) {
+  const narrow = window.innerWidth < 580;
+  const width = narrow ? 400 : 730, left = 78, right = width-36, bottom = 246;
+  const scale = (v,t,a,b)=>a+(v-t[0])/(t[t.length-1]-t[0])*(b-a);
+  const X = v=>scale(v,xt,left,right), Y = v=>scale(v,yt,bottom,20);
+  const label = (x,y,v,anchor='middle')=>'<text x="'+x+'" y="'+y+'" text-anchor="'+anchor+'" fill="#52677c">'+v+'</text>';
+  const line = (a,b,c,d)=>'<path d="M'+a+' '+b+'L'+c+' '+d+'" stroke="#dbe3eb"/>';
+  let svg = '<svg role="img" aria-label="'+title+'" viewBox="0 0 '+width+' 285" font-family="monospace" font-size="13">';
+  for (const [i,v] of xt.entries()) {
+    svg += line(X(v),20,X(v),bottom);
+    if (!narrow || xt.length<=5 || i%2===0) svg += label(X(v),269,xf(v));
+  }
+  for (const v of yt) svg += line(left,Y(v),right,Y(v))+label(left-10,Y(v)+4,yf(v),'end');
+  for (const {data,color=A,points=false,dash=false} of series) {
+    if (points) {
+      for (const [x,y,limit] of data) {
+        const p=X(x), q=Y(y);
+        svg += limit ? '<path d="M'+(p-5)+' '+(q-4)+'h10l-5 9Z" fill="'+color+'"/>' :
+          '<circle cx="'+p+'" cy="'+q+'" r="4" fill="white" stroke="'+color+'" stroke-width="2"/>';
+      }
+    } else {
+      svg += '<polyline fill="none" stroke="'+color+'" stroke-width="2" stroke-linejoin="round" '+
+        (dash?'stroke-dasharray="5 4" ':'')+'points="'+data.map(([x,y])=>X(x)+','+Y(y)).join(' ')+'"/>';
+    }
+  }
+  return svg+'</svg>';
+}
+function invalidate(message) {
+  $('save').disabled = true;
+  $('visual').hidden = true;
+  for (const id of ['metrics','table','plot','note']) $(id).replaceChildren();
+  $('error').textContent = message;
+}
+function run() {
+  invalidate('');
+  try {
+    const rows = calculate();
+    $('visual').hidden = false;
+    if (rows) {
+      $('save').onclick = ()=>download('csv-spectrum.csv',rows);
+      $('save').disabled = false;
+    }
+  } catch (e) { invalidate(e.message); }
+}
+$('settings').onsubmit = e=>{e.preventDefault(); run();};
+$('settings').oninput = ()=>invalidate('参数已修改，请重新计算。');
+$('reset').onclick = ()=>{$('settings').reset(); init(); run();};
+function syncTime() {
+  $('units').hidden=num('time')===0;
+  $('rate').hidden=!$('units').hidden;
+}
+let generation=0;
+function init() {
+  generation++;
+  $('raw').value=demo();
+  syncTime();
+}
+$('time').oninput=syncTime;
+$('raw').oninput=()=>{generation++; $('file').value='';};
+$('file').onchange=async()=>{
+  const file=$('file').files[0], id=++generation;
+  if(!file) return;
+  $('raw').value='';
+  if(file.size>4194304) return invalidate('文件超过 4 MiB。');
+  try {
+    const text=await file.text();
+    if(id!==generation) return;
+    $('raw').value=text;
+    run();
+  } catch { invalidate('文件读取失败，请检查文件或粘贴数据。'); }
+};
+function calculate() {
+  const {samples,fs}=readData($('raw').value,num('column'),num('time'),num('unit'),num('fs'),$('header').checked);
+  const hann=$('window').value==='hann', remove=$('dc').checked;
+  const {bins,peaks,size,mean,max}=spectrum(samples,fs,hann,remove);
+  const peak=peaks[0];
+  metrics([['主峰频率',peak?fmt(peak[0])+' Hz':'无'],['主峰幅度',peak?fmt(peak[1]):'—'],['采样率',fmt(fs)+' Hz']]);
+  const view=samples.slice(0,256), lo=Math.min(...view),hi=Math.max(...view);
+  const pad=(hi-lo)*0.08||Math.abs(hi)*0.1||1;
+  $('plot').innerHTML='<h2>单边幅度谱 · Hz</h2><b>━ 幅度　○ 局部峰值</b>'+
+    chart('频率与单边幅度',ticks(0,fs/2,4),ticks(0,max?max*1.1:1,4),[
+      {data:envelope(bins)},{data:peaks,points:true,color:B}])+
+    '<h2>原始信号 · ms</h2>起始 '+view.length+' 个采样点'+
+    chart('原始时域信号',ticks(0,1000*(view.length-1)/fs,4),ticks(lo-pad,hi+pad,4),
+      [{data:view.map((v,i)=>[1000*i/fs,v]),color:B}]);
+  $('note').textContent=samples.length+' 点 · FFT 长度 '+size+' · 频点间距 '+fmt(fs/size)+' Hz · 原始均值 '+fmt(mean)+
+    '。时域横轴从零开始，按平均采样间隔绘制。';
+  table('局部峰值',[['排名','频率 (Hz)','幅度'],...(peak?peaks.map(([f,a],i)=>[i+1,fmt(f),fmt(a)]):[['—','未发现交流峰','—']])]);
+  return [['frequency_hz','amplitude','sample_rate_hz','sample_count','window','mean_removed'],
+    ...bins.map(([f,a])=>[f,a,fs,samples.length,hann?'hann':'rect',remove])];
+}
+init();
+run();
+</script>
+</html>
